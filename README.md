@@ -17,6 +17,7 @@ The camera node and the servo controller node both run on the Pi, as they are ph
 
 ### Topics and messages
 
+---
 <p align="center">
   <img src="image.png" width="1000" height="90">
 </p>
@@ -25,8 +26,8 @@ The camera node and the servo controller node both run on the Pi, as they are ph
 Standard message types are used rather than custom ones so other ROS2 tools and nodes can consume its messages without changes. 
 
 ### Image transport: raw vs compressed
-### Raw vs Compressed Image Transport
 
+---
 `camera_ros` publishes images from the Raspberry Pi Camera Module 3 at a resolution of 800 × 600.
 
 The raw image uses the `bgra8` encoding, which requires 4 bytes per pixel.
