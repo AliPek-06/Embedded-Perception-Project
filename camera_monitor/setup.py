@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'camera_monitor = camera_monitor.camera_monitor_node:main'
         ],
     },
 )
