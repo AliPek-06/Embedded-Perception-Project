@@ -56,8 +56,8 @@ Although JPEG encoding and decoding introduce additional CPU overhead, this trad
 
 JPEG is a lossy compression format, meaning some image quality is sacrificed to reduce file size. 
 
-> [!important] Important 
-> Later when the detector runs on the Pi, frames will never cross the network and compression would just add CPU work on both ends for no benefit. 
+> [!tip] Important 
+> Later when the detector runs on the Pi, frames will never cross the network and compression would just add CPU work on both ends for no benefit. Thus the decision would be to use raw images rather than compressed.
 
 **Compression efficiency:**
 - Compression ratio: approximately 16.9:1
