@@ -24,6 +24,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'object_detector = object_detector.detector_node:main',
         ],
     },
 )
