@@ -40,8 +40,7 @@ class ObjectDetector(Node):
             'inference': [],
             'conversion': [],
             'publish': [],
-            'total': [],
-            'effective_fps': []
+            'total': []
         }
         
         # initialise YOLO model 
@@ -49,6 +48,7 @@ class ObjectDetector(Node):
         self.get_logger().info('YOLO model loaded successfully')
 
         self.frame_count = 0
+        self.throughput_start = time.perf_counter()
 
         # --- publish Detection2DArray 
         self.detection_publisher = self.create_publisher(
@@ -99,8 +99,6 @@ class ObjectDetector(Node):
         # Total callback time
         total_time = time.perf_counter() - callback_start
 
-        # Effective processing FPS
-        effective_fps = 1000 / total_time
 
         # store timings in milliseconds
         self.timing_samples['decode'].append(decode_time * 1000)
@@ -108,7 +106,6 @@ class ObjectDetector(Node):
         self.timing_samples['conversion'].append(conversion_time * 1000)
         self.timing_samples['publish'].append(publish_time * 1000)
         self.timing_samples['total'].append(total_time * 1000)
-        self.timing_samples['effective_fps'].append(effective_fps / 1000)
     
         self.frame_count += 1
 
@@ -119,15 +116,21 @@ class ObjectDetector(Node):
     def log_average_timings(self):
         self.get_logger().info('--- Average timings (100 frames) ---')
 
+        elapsed = time.perf_counter() - self.throughput_start
+        throughput = 100 / elapsed
+
         for stage, samples in self.timing_samples.items():
+            if not samples:
+                continue
+
             average = sum(samples) / len(samples)
-
-            if stage == 'effective_fps':
-                self.get_logger().info(f'Effective FPS: {average:.2f}')
-            else:
-                self.get_logger().info(f'{stage.capitalize()}: {average:.2f} ms')
-
-            samples.clear()    
+            self.get_logger().info(f'{stage.capitalize()}: {average:.2f} ms')
+            samples.clear()  
+               
+          
+        self.get_logger().info(f'Actual throughput: {throughput:.2f} FPS')
+        self.throughput_start = time.perf_counter()
+        self.frame_count = 0
     
 
     def decompress_image(self, msg):
@@ -141,7 +144,7 @@ class ObjectDetector(Node):
         results = list(self.model.predict(
             image, 
             verbose=False, 
-            imgsz=320, 
+            imgsz=640, 
             conf=0.50,
             classes=[0,2,3] # placeholders
         ))
