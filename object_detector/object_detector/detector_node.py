@@ -21,6 +21,9 @@ from rclpy.qos import (
 
 from ultralytics import YOLO
 
+import time
+
+
 class ObjectDetector(Node):
     def __init__(self):
         super().__init__('object_detector')
@@ -31,6 +34,15 @@ class ObjectDetector(Node):
             reliability = ReliabilityPolicy.BEST_EFFORT,
             durability = DurabilityPolicy.VOLATILE
         )
+
+        self.timing_samples = {
+            'decode': [],
+            'inference': [],
+            'conversion': [],
+            'publish': [],
+            'total': [],
+            'effective_fps': []
+        }
         
         # initialise YOLO model 
         self.model = YOLO('yolo11n.pt')
@@ -56,33 +68,67 @@ class ObjectDetector(Node):
         self.get_logger().info('Object detector node started')
 
     def image_callback(self, msg):
-        # --- Decompress incoming image
+
+        ## ---- Log timings ----
+        callback_start = time.perf_counter()
+
+        # Decompress incoming image
+        start = time.perf_counter()
         image = self.decompress_image(msg)
+        decode_time = time.perf_counter() - start
 
         if image is None:    
-            self.get_logger().warning('Failed to decompress image')
+            self.get_logger().warning('Failed to decompress image', throttle_duration_sec=10.0)
             return
+
+        # YOLO inference
+        start = time.perf_counter()
+        results = self.run_detection(image)
+        inference_time = time.perf_counter() - start
+
+        # Convert detections
+        start = time.perf_counter()
+        detections = self.create_detection_message(results, msg.header)
+        conversion_time = time.perf_counter() - start
+
+        # Publish detections
+        start = time.perf_counter()
+        self.publish_detections(detections)
+        publish_time = time.perf_counter() - start
+
+        # Total callback time
+        total_time = time.perf_counter() - callback_start
+
+        # Effective processing FPS
+        effective_fps = 1000 / total_time
+
+        # store timings in milliseconds
+        self.timing_samples['decode'].append(decode_time * 1000)
+        self.timing_samples['inference'].append(inference_time * 1000)
+        self.timing_samples['conversion'].append(conversion_time * 1000)
+        self.timing_samples['publish'].append(publish_time * 1000)
+        self.timing_samples['total'].append(total_time * 1000)
+        self.timing_samples['effective fps'].append(effective_fps)
     
         self.frame_count += 1
 
-        if self.frame_count % 30 == 0:
-            height, width, channels = image.shape
-            self.get_logger().info(
-                f'Frame: {self.frame_count}: '
-                f'{width} x {height}, {channels} channels'
-            )
+        if self.frame_count % 100 == 0:
+            self.log_average_timings()
 
-        # run YOLO inference here 
-        results = self.run_detection(image)
 
-        # convert YOLO results into ROS messages
-        detections =  self.create_detection_message(
-            results, 
-            msg.header
-        )
+    def log_average_timings(self):
+        self.get_logger().info('--- Average timings (100 frames) ---')
 
-        # publish detections
-        self.publish_detections(detections) 
+        for stage, samples in self.timing_samples.items():
+            average = sum(samples) / len(samples)
+
+            if stage == 'effective_fps':
+                self.get_logger().info(f'Effective FPS: {average:.2f}')
+            else:
+                self.get_logger().info(f'{stage.capitalize()}: {average:.2f} ms')
+
+            samples.clear()    
+    
 
     def decompress_image(self, msg):
         np_arr = np.frombuffer(msg.data, np.uint8)
@@ -92,13 +138,13 @@ class ObjectDetector(Node):
 
     def run_detection(self, image):
         # Implement YOLO inference -- TUNE DURING TESTING!!!
-        results = self.model.predict(
+        results = list(self.model.predict(
             image, 
             verbose=False, 
             imgsz=320, 
             conf=0.50,
             classes=[0,2,3] # placeholders
-        )
+        ))
         return results
 
     def create_detection_message(self, results, header):
