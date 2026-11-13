@@ -22,6 +22,8 @@ from rclpy.qos import (
 from ultralytics import YOLO
 
 import time
+import csv
+import os
 
 
 class ObjectDetector(Node):
@@ -50,10 +52,42 @@ class ObjectDetector(Node):
         self.frame_count = 0
         self.throughput_start = time.perf_counter()
 
+        # distance measurements
+        self.declare_parameter('imgsz', 320)
+        self.declare_parameter('test_distance_m', -1.0)
+
+        self.imgsz = self.get_parameter('imgsz').value
+        self.test_distance = self.get_parameter('test_distance_m').value
+
+        ## CSV measurement file
+        self.csv_file = 'detection_range.csv'
+
+        file_exists = os.path.isfile(self.csv_file)
+
+        self.csv_handle = open(self.csv_file, 'a', newline='')
+        self.csv_writer = csv.writer(self.csv_handle)
+
+        if not file_exists:
+            self.csv_writer.writerow([
+                'imgsz',
+                'distance_m',
+                'detected',
+                'detection_count',
+                'classes',
+                'average_confidence',
+                'average_bbox_width_px'
+            ])
+
         # --- publish Detection2DArray 
         self.detection_publisher = self.create_publisher(
             Detection2DArray,
             '/detections',
+            sensor_qos
+        )
+
+        self.debug_image_publisher = self.create_publisher(
+            CompressedImage,
+            '/detections/image/compressed',
             sensor_qos
         )
 
@@ -85,6 +119,9 @@ class ObjectDetector(Node):
         start = time.perf_counter()
         results = self.run_detection(image)
         inference_time = time.perf_counter() - start
+        self.record_measurements(results) # measurements
+
+        self.publish_debug_image(results, msg.header)
 
         # Convert detections
         start = time.perf_counter()
@@ -144,7 +181,7 @@ class ObjectDetector(Node):
         results = list(self.model.predict(
             image, 
             verbose=False, 
-            imgsz=640, 
+            imgsz=self.imgsz, 
             conf=0.50,
             classes=[0,2,3] # placeholders
         ))
@@ -187,6 +224,69 @@ class ObjectDetector(Node):
         detection_array.detections = detections
         return detection_array
 
+    def record_measurements(self, results):
+        # --- records measurements for distance
+        confidences = []
+        bbox_widths = []
+        detected_classes = []
+
+        for result in results:
+            for box in result.boxes:
+                class_id = int(box.cls[0])
+                confidence = float(box.conf[0])
+                x1, y1, x2, y2 = box.xyxy[0].tolist()
+
+                confidences.append(confidence)
+                bbox_widths.append(x2-x1)
+                detected_classes.append(str(result.names[class_id]))
+
+        detected = len(confidences) > 0
+
+        average_confidence = (
+            sum(confidences) / len(confidences) if detected else 0
+        )
+
+        average_bbox_width = (
+            sum(bbox_widths) / len(bbox_widths) if detected else 0
+        )
+
+        self.csv_writer.writerow([
+            self.imgsz,
+            self.test_distance,
+            detected,
+            len(confidences),
+            ';'.join(detected_classes),
+            round(average_confidence, 4),
+            round(average_bbox_width, 2)
+        ])
+
+        self.csv_handle.flush()
+
+    def publish_debug_image(self, results, header):
+        if not results:
+            return
+
+        # Draw YOLO bounding boxes and labels
+        annotated_image = results[0].plot()
+
+        # encode image as JPEG
+        success, encoded_image = cv2.imencode(
+            '.jpg',
+            annotated_image
+        )
+
+        if not success:
+            self.get_logger().warning('Failed to enode debug image')
+            return
+
+        # create ROS compressed image message
+        debug_msg = CompressedImage()
+        debug_msg.header = header
+        debug_msg.format = 'jpeg'
+        debug_msg.data = encoded_image.tobytes()
+
+        self.debug_image_publisher.publish(debug_msg)
+
     def publish_detections(self, detections):
         # Publish Detection2DArray
         self.detection_publisher.publish(detections)
@@ -202,6 +302,7 @@ def main(args = None):
     except KeyboardInterrupt:
         pass
     finally:
+        detector.csv_handle.close()
         detector.destroy_node()
         rclpy.shutdown()
 

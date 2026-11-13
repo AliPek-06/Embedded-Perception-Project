@@ -110,6 +110,16 @@ Each block covers 100 frames;
 - with `imgsz=320`, the blocks are about 3.7 seconds apart. The capacity is ~50 FPS but the actual throughput is about 29.9 FPS, meaning the detector is not the bottleneck but rather the camera is. 
 - with `imgsz=640`, the blocks are about 6.4 seconds apart. The capacity of the detector is 15.71 FPS, as well as the throughput, meaning with 640 the detector becomes the bottleneck, rather than the camera which processes 30 frames per second. 
 
+The project is made to be able to track objects within a $3 \times 3$ room. 
+
+| metres | 320 | 640 |
+|---|---|---|
+| 1 | 95 | 95
+| 2 | 94 | 95
+| 3 | 92 | 94
+
+In the dimensions specified, the inference image size does not matter much as both have similar confidence scores. They both reliably detect a person within the maximum distance of the dimensions. Range beyond 3m is untested.
+
 This project will use `imgsz = 320` rather than 640 as its significantly quicker. This does give up more accurate inference for quicker inference, which is preferred as an accurate detector is redundant if its too slow to track the object. Additionally, later on when detection is moved onto the Pi's CPU, inference will be slower so speed is favoured over accuracy. 
 
 ---
