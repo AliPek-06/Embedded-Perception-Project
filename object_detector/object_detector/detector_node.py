@@ -108,7 +108,7 @@ class ObjectDetector(Node):
         self.timing_samples['conversion'].append(conversion_time * 1000)
         self.timing_samples['publish'].append(publish_time * 1000)
         self.timing_samples['total'].append(total_time * 1000)
-        self.timing_samples['effective fps'].append(effective_fps)
+        self.timing_samples['effective_fps'].append(effective_fps / 1000)
     
         self.frame_count += 1
 
